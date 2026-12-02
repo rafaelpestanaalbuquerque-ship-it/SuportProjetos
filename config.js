@@ -94,9 +94,8 @@ export const PROJETOS = {
   "Stores_4.0": {
     nome: "🏪 Stores 4.0",
     campos: [C.data, C.status, C.ur_sistemas, C.ur_nagios, C.responsavel],
-    obrigatorios: [C.ur_sistemas, C.ur_nagios],
+    obrigatorios: [], // URs não obrigatórios: não entra em "Em atraso" nem em "Sem UR" por falta de UR
     urs: [C.ur_sistemas, C.ur_nagios],
-    semUr: [C.ur_sistemas],
     // checklist (supabase/checklist_stores40.sql) sem coluna Responsável, como no Excel
   },
 };
