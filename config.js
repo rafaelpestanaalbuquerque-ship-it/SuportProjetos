@@ -97,7 +97,7 @@ export const PROJETOS = {
     obrigatorios: [C.ur_sistemas, C.ur_nagios],
     urs: [C.ur_sistemas, C.ur_nagios],
     semUr: [C.ur_sistemas],
-    respTarefas: true,
+    // checklist (supabase/checklist_stores40.sql) sem coluna Responsável, como no Excel
   },
 };
 
