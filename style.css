@@ -77,3 +77,68 @@ button.discreto { border: none; background: none; color: var(--suave); }
 .chips button.ativo { background: var(--azul); border-color: var(--azul); color: #fff; }
 a.botao { border: 1px solid var(--azul); border-radius: 6px; padding: .3rem .7rem; }
 .chip { display: inline-flex; align-items: center; gap: .2rem; padding: .1rem .45rem; border: 1px solid var(--linha); border-radius: 999px; font-size: 12px; cursor: pointer; white-space: nowrap; }
+
+/* ---------- DB Knowledge ---------- */
+.caminho { margin: 0; font-weight: 600; }
+
+/* Pastas: retângulo com uma "aba" em cima à esquerda */
+.pastas { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 2rem 1.2rem; padding-top: 14px; }
+.pastas.grandes { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); max-width: 900px; }
+.pasta {
+  --cor: #f2c14e;
+  position: relative; display: flex; flex-direction: column; justify-content: flex-end; gap: .2rem;
+  min-height: 110px; padding: 1rem; border: none; border-radius: 0 10px 10px 10px;
+  background: var(--cor); color: #1f2328; text-align: left; cursor: pointer;
+  box-shadow: 0 2px 6px #0002; transition: transform .12s, box-shadow .12s;
+}
+.pasta::before {
+  content: ""; position: absolute; left: 0; top: -12px; width: 42%; height: 14px;
+  background: var(--cor); border-radius: 8px 8px 0 0; filter: brightness(.92);
+}
+.pasta:hover { transform: translateY(-3px); box-shadow: 0 6px 14px #0003; text-decoration: none; }
+.pasta-nome { font-weight: 700; font-size: 15px; }
+.pasta-info { font-size: 12px; opacity: .75; }
+.pasta.principal { min-height: 170px; color: #fff; }
+.pasta.principal .pasta-nome { font-size: 20px; }
+.pasta.nova { --cor: transparent; border: 2px dashed var(--linha); color: var(--suave); box-shadow: none; justify-content: center; align-items: center; }
+.pasta.nova::before { top: -14px; border: 2px dashed var(--linha); border-bottom: none; }
+
+/* Post-its */
+.postits { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 1.4rem; padding: .5rem; }
+.postit {
+  --cor: #fff59d;
+  display: flex; flex-direction: column; gap: .4rem; min-height: 170px; padding: 1rem .9rem;
+  background: var(--cor); color: #1f2328; border: none; border-radius: 2px 2px 2px 18px;
+  text-align: left; cursor: pointer; box-shadow: 2px 4px 10px #0003;
+  transform: rotate(-1.2deg); transition: transform .12s, box-shadow .12s;
+}
+.postit:nth-child(even) { transform: rotate(1deg); }
+.postit:nth-child(3n) { transform: rotate(-.4deg); }
+.postit:hover { transform: rotate(0) scale(1.04); box-shadow: 4px 8px 16px #0004; border-color: transparent; }
+.postit strong { font-size: 15px; }
+.postit-desc { font-size: 13px; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+.postit-caminho { font-size: 11px; opacity: .65; }
+.postit.nova { --cor: transparent; border: 2px dashed var(--linha); color: var(--suave); box-shadow: none; justify-content: center; align-items: center; transform: none; }
+
+/* Popup da nota */
+.modal-fundo { position: fixed; inset: 0; background: #0008; display: flex; align-items: center; justify-content: center; padding: 1rem; z-index: 20; }
+.modal {
+  --cor: #fff59d;
+  width: min(760px, 100%); max-height: 88vh; overflow: auto; padding: 1.2rem 1.4rem;
+  background: var(--cartao); border-radius: 10px; border-top: 10px solid var(--cor); box-shadow: 0 10px 40px #0006;
+}
+.modal-topo { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: .4rem; }
+.modal-titulo { font-size: 20px; margin: .2rem 0 .4rem; }
+.modal-desc { color: var(--suave); margin: 0 0 1rem; }
+.modal-conteudo { white-space: pre-wrap; overflow-wrap: anywhere; padding: .8rem 1rem; background: var(--fundo); border-radius: 6px; min-height: 4rem; }
+.modal-acoes { margin-top: 1rem; }
+.campos-nota { display: flex; flex-direction: column; gap: .7rem; }
+.campos-nota > label { display: flex; flex-direction: column; gap: .2rem; font-size: 12px; color: var(--suave); }
+.campos-nota input, .campos-nota textarea, .campos-nota select { color: var(--texto); font-size: 14px; }
+.campos-nota .linha-form > * { font-size: 12px; color: var(--suave); display: flex; align-items: center; gap: .4rem; }
+.cores { display: inline-flex; gap: .3rem; }
+.cores button { width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 2px solid var(--linha); }
+.cores button.ativa { border-color: var(--texto); }
+.pasta-editar { position: absolute; top: .5rem; right: .5rem; padding: .15rem .4rem; background: #fff3; border: none; border-radius: 6px; opacity: 0; transition: opacity .12s; }
+.pasta:hover .pasta-editar { opacity: 1; }
+.pasta-editar:hover { background: #fff6; }

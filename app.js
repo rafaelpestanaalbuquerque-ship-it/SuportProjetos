@@ -1,5 +1,5 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-import { SUPABASE_URL, SUPABASE_ANON_KEY, ESTADOS, NAO_APLICAVEL, CONCLUIDO, CANCELADO, PROJETOS, POSCO } from "./config.js";
+import { SUPABASE_URL, SUPABASE_ANON_KEY, ESTADOS, NAO_APLICAVEL, CONCLUIDO, CANCELADO, PROJETOS, POSCO, KNOWLEDGE, CORES_NOTA } from "./config.js";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $app = document.getElementById("app");
@@ -1061,6 +1061,237 @@ async function pdfChecklist(r, botao) {
   }
 }
 
+// ---------- DB Knowledge ----------
+// #/knowledge → pastas principais · #/knowledge/p1 → pastas secundárias · #/knowledge/p1/<id> → notas
+let kb = { principais: [], pastas: [], notas: [] };
+let kbBusca = "";
+
+async function carregarKb() {
+  const [pastas, notas, { data: principais }] = await Promise.all([
+    tudo("kb_pastas"), tudo("kb_notas"),
+    sb.from("kb_principais").select("*"), // se ainda não existir, ficam os nomes do config.js
+  ]);
+  kb = { principais: principais || [], pastas, notas };
+}
+
+// Nome de uma pasta principal: o que foi mudado no site, ou o do config.js
+const nomePrincipal = (k) => kb.principais.find((x) => x.chave === k)?.nome || KNOWLEDGE[k]?.nome || "";
+
+function renomearPrincipal(k) {
+  const nome = prompt("Novo nome da pasta principal:", nomePrincipal(k))?.trim();
+  if (!nome || nome === nomePrincipal(k)) return;
+  kbAlterar(sb.from("kb_principais").upsert({ chave: k, nome }), "Pasta principal renomeada.");
+}
+
+const kbPasta = (id) => kb.pastas.find((p) => p.id === id);
+const kbNotasDe = (pastaId) => kb.notas.filter((n) => n.pasta_id === pastaId).sort((a, b) => a.titulo.localeCompare(b.titulo, "pt"));
+const kbPastasDe = (principal) => kb.pastas.filter((p) => p.principal === principal)
+  .sort((a, b) => a.ordem - b.ordem || a.nome.localeCompare(b.nome, "pt"));
+const corNota = (n) => (CORES_NOTA.find(([k]) => k === n?.cor) || CORES_NOTA[0])[1];
+
+// Texto com os endereços (http…) transformados em links
+const comLinks = (texto) =>
+  (texto || "").split(/(https?:\/\/[^\s]+)/g).map((p, i) => (i % 2 ? el("a", { href: p, target: "_blank", rel: "noopener" }, p) : p));
+
+async function kbAlterar(pedido, msg) {
+  const { error } = await pedido;
+  if (error) { avisar(`Erro: ${error.message}`); return false; }
+  if (msg) avisar(msg);
+  await render();
+  return true;
+}
+
+async function vistaKnowledge(principal, pastaId) {
+  const hash = location.hash;
+  try {
+    await carregarKb();
+  } catch (e) {
+    return $app.replaceChildren(el("h1", {}, "📚 DB Knowledge"),
+      el("p", {}, `Erro a ler a DB Knowledge: ${e.message}`),
+      el("p", { class: "resumo" }, "Se for a primeira vez, corre supabase/knowledge.sql no SQL Editor do Supabase."));
+  }
+  if (location.hash !== hash) return; // mudou de página entretanto
+
+  const pasta = pastaId && kbPasta(pastaId);
+  if (principal && !KNOWLEDGE[principal]) return $app.replaceChildren(el("p", {}, "Pasta desconhecida."), el("a", { href: "#/knowledge" }, "← DB Knowledge"));
+  if (pastaId && !pasta) return $app.replaceChildren(el("p", {}, "Pasta não encontrada (pode ter sido apagada)."), el("a", { href: `#/knowledge/${principal}` }, "← Voltar"));
+
+  // Caminho: DB Knowledge › Principal › Pasta
+  const caminho = el("p", { class: "caminho" },
+    el("a", { href: "#/knowledge" }, "📚 DB Knowledge"),
+    principal && [" › ", pasta ? el("a", { href: `#/knowledge/${principal}` }, nomePrincipal(principal)) : nomePrincipal(principal)],
+    pasta && [" › ", `📁 ${pasta.nome}`]);
+
+  const area = el("div");
+  const desenhar = () => {
+    if (kbBusca) return area.replaceChildren(kbResultados());
+    if (pasta) return area.replaceChildren(kbVistaPasta(pasta));
+    if (principal) return area.replaceChildren(kbVistaPrincipal(principal));
+    area.replaceChildren(kbVistaInicio());
+  };
+  const busca = el("input", { type: "text", placeholder: "🔎 Procurar em todas as notas", value: kbBusca, style: "width:22em" });
+  busca.oninput = () => { kbBusca = busca.value.toLowerCase().trim(); desenhar(); };
+  desenhar();
+
+  $app.replaceChildren(
+    el("div", { class: "linha-form", style: "justify-content:space-between;margin-bottom:.6rem" }, caminho, busca),
+    area
+  );
+}
+
+function kbVistaInicio() {
+  return el("div", { class: "pastas grandes" }, Object.entries(KNOWLEDGE).map(([k, p]) => {
+    const pastas = kbPastasDe(k);
+    const notas = kb.notas.filter((n) => pastas.some((x) => x.id === n.pasta_id)).length;
+    const renomear = (e) => { e.preventDefault(); e.stopPropagation(); renomearPrincipal(k); };
+    return el("a", { class: "pasta principal", href: `#/knowledge/${k}`, style: `--cor:${p.cor}` },
+      el("button", { class: "pasta-editar", title: "Mudar o nome", onclick: renomear }, "✏️"),
+      el("span", { class: "pasta-nome" }, nomePrincipal(k)),
+      el("span", { class: "pasta-info" }, `${pastas.length} pasta(s) · ${notas} nota(s)`));
+  }));
+}
+
+function kbVistaPrincipal(principal) {
+  const pastas = kbPastasDe(principal);
+  const nova = async () => {
+    const nome = prompt("Nome da nova pasta:")?.trim();
+    if (!nome) return;
+    if (pastas.some((p) => p.nome.toLowerCase() === nome.toLowerCase())) return avisar(`Já existe a pasta "${nome}".`);
+    const ordem = pastas.length ? Math.max(...pastas.map((p) => p.ordem)) + 1 : 0;
+    kbAlterar(sb.from("kb_pastas").insert({ principal, nome, ordem }), `Pasta "${nome}" criada.`);
+  };
+  return el("div", {},
+    el("div", { class: "linha-form", style: "margin-bottom:1rem" },
+      el("h1", { style: "margin:0" }, nomePrincipal(principal)),
+      el("button", { onclick: () => renomearPrincipal(principal) }, "✏️ Renomear")),
+    el("div", { class: "pastas" },
+      pastas.map((p) => el("a", { class: "pasta", href: `#/knowledge/${principal}/${p.id}` },
+        el("span", { class: "pasta-nome" }, `📁 ${p.nome}`),
+        el("span", { class: "pasta-info" }, `${kbNotasDe(p.id).length} nota(s)`))),
+      el("button", { class: "pasta nova", onclick: nova }, el("span", { class: "pasta-nome" }, "➕ Nova pasta"))),
+    pastas.length === 0 && el("p", { class: "resumo" }, "Ainda não há pastas. Cria a primeira em ➕ Nova pasta."));
+}
+
+function kbVistaPasta(pasta) {
+  const notas = kbNotasDe(pasta.id);
+  const renomear = () => {
+    const nome = prompt("Novo nome da pasta:", pasta.nome)?.trim();
+    if (nome && nome !== pasta.nome) kbAlterar(sb.from("kb_pastas").update({ nome }).eq("id", pasta.id), "Pasta renomeada.");
+  };
+  const apagar = async () => {
+    const aviso = notas.length ? `\n\nAs ${notas.length} nota(s) lá dentro também são apagadas.` : "";
+    if (!confirm(`Apagar a pasta "${pasta.nome}"?${aviso}\n\nNão dá para desfazer.`)) return;
+    const { error } = await sb.from("kb_pastas").delete().eq("id", pasta.id);
+    if (error) return avisar(`Erro: ${error.message}`);
+    avisar(`Pasta "${pasta.nome}" apagada.`);
+    location.hash = `#/knowledge/${pasta.principal}`;
+  };
+  return el("div", {},
+    el("div", { class: "linha-form", style: "margin-bottom:1rem" },
+      el("h1", { style: "margin:0" }, `📁 ${pasta.nome}`),
+      el("span", { class: "resumo" }, `${notas.length} nota(s)`),
+      el("button", { onclick: renomear }, "✏️ Renomear"),
+      el("button", { class: "discreto", onclick: apagar }, "🗑️ Apagar pasta")),
+    el("div", { class: "postits" },
+      notas.map((n) => postit(n)),
+      el("button", { class: "postit nova", onclick: () => abrirNota(null, pasta.id) }, "➕ Nova nota")));
+}
+
+function kbResultados() {
+  const achadas = kb.notas.filter((n) => [n.titulo, n.descricao, n.conteudo].join(" ").toLowerCase().includes(kbBusca));
+  return el("div", {},
+    el("p", { class: "resumo" }, `${achadas.length} nota(s) com "${kbBusca}"`),
+    el("div", { class: "postits" }, achadas.map((n) => postit(n, true))));
+}
+
+function postit(n, comCaminho = false) {
+  const p = kbPasta(n.pasta_id);
+  return el("button", { class: "postit", style: `--cor:${corNota(n)}`, onclick: () => abrirNota(n) },
+    comCaminho && p && el("span", { class: "postit-caminho" }, `${nomePrincipal(p.principal)} › ${p.nome}`),
+    el("strong", {}, n.titulo),
+    el("span", { class: "postit-desc" }, n.descricao));
+}
+
+// Popup de uma nota: vê-se a informação toda; ✏️ Editar para mudar. nota = null → nova nota em pastaId
+function abrirNota(nota, pastaId) {
+  document.querySelector(".modal-fundo")?.remove();
+  const fundo = el("div", { class: "modal-fundo" });
+  const caixa = el("div", { class: "modal", style: `--cor:${corNota(nota)}` });
+  fundo.append(caixa);
+  const fechar = () => { fundo.remove(); document.removeEventListener("keydown", tecla); };
+  const tecla = (e) => e.key === "Escape" && fechar();
+  fundo.onmousedown = (e) => e.target === fundo && fechar();
+  document.addEventListener("keydown", tecla);
+
+  const ver = () => {
+    const p = kbPasta(nota.pasta_id);
+    caixa.style.setProperty("--cor", corNota(nota));
+    caixa.replaceChildren(
+      el("div", { class: "modal-topo" },
+        el("span", { class: "resumo" }, p ? `${nomePrincipal(p.principal)} › 📁 ${p.nome}` : ""),
+        el("button", { class: "discreto", title: "Fechar (Esc)", onclick: fechar }, "✖")),
+      el("h2", { class: "modal-titulo" }, nota.titulo),
+      nota.descricao && el("p", { class: "modal-desc" }, nota.descricao),
+      el("div", { class: "modal-conteudo" }, nota.conteudo ? comLinks(nota.conteudo) : el("span", { class: "resumo" }, "Sem mais informação.")),
+      el("div", { class: "linha-form modal-acoes" },
+        el("button", { class: "cta", onclick: editar }, "✏️ Editar"),
+        el("button", { class: "discreto", onclick: apagar }, "🗑️ Apagar"),
+        nota.atualizado_por && el("span", { class: "resumo" }, `Última alteração: ${nota.atualizado_por}, ${new Date(nota.atualizado_em).toLocaleString("pt-PT")}`)));
+  };
+
+  const apagar = async () => {
+    if (!confirm(`Apagar a nota "${nota.titulo}"? Não dá para desfazer.`)) return;
+    if (await kbAlterar(sb.from("kb_notas").delete().eq("id", nota.id), "Nota apagada.")) fechar();
+  };
+
+  const editar = () => {
+    const titulo = el("input", { type: "text", value: nota?.titulo ?? "", placeholder: "Título" });
+    const descricao = el("input", { type: "text", value: nota?.descricao ?? "", placeholder: "Descrição curta (aparece no post-it)" });
+    const conteudo = el("textarea", { value: nota?.conteudo ?? "", placeholder: "Toda a informação: passos, comandos, links…", style: "min-height:16rem" });
+    const pasta = el("select", {}, Object.keys(KNOWLEDGE).map((k) =>
+      el("optgroup", { label: nomePrincipal(k) }, kbPastasDe(k).map((p) => el("option", { value: p.id }, p.nome)))));
+    pasta.value = nota?.pasta_id ?? pastaId;
+    let cor = nota?.cor ?? CORES_NOTA[0][0];
+    const cores = el("span", { class: "cores" }, CORES_NOTA.map(([k, c]) => {
+      const b = el("button", { type: "button", class: k === cor ? "ativa" : "", style: `background:${c}`, title: k });
+      b.onclick = () => { cor = k; caixa.style.setProperty("--cor", c); cores.querySelectorAll("button").forEach((x) => x.classList.toggle("ativa", x === b)); };
+      return b;
+    }));
+    const gravar = el("button", { class: "cta" }, "💾 Gravar");
+    gravar.onclick = async () => {
+      const valores = { titulo: titulo.value.trim(), descricao: descricao.value.trim(), conteudo: conteudo.value, cor, pasta_id: pasta.value };
+      if (!valores.titulo) return avisar("Escreve o título.");
+      gravar.disabled = true;
+      const { data, error } = nota
+        ? await sb.from("kb_notas").update(valores).eq("id", nota.id).select().single()
+        : await sb.from("kb_notas").insert(valores).select().single();
+      gravar.disabled = false;
+      if (error) return avisar(`Erro ao gravar: ${error.message}`);
+      avisar(nota ? "Nota gravada." : "Nota criada.");
+      nota = data;
+      await render();
+      ver();
+    };
+    caixa.replaceChildren(
+      el("div", { class: "modal-topo" },
+        el("strong", {}, nota ? "✏️ Editar nota" : "➕ Nova nota"),
+        el("button", { class: "discreto", title: "Fechar (Esc)", onclick: fechar }, "✖")),
+      el("div", { class: "campos-nota" },
+        el("label", {}, "Título", titulo),
+        el("label", {}, "Descrição", descricao),
+        el("label", {}, "Informação", conteudo),
+        el("div", { class: "linha-form" }, el("label", {}, "Pasta ", pasta), el("span", {}, "Cor ", cores))),
+      el("div", { class: "linha-form modal-acoes" },
+        gravar,
+        el("button", { onclick: () => (nota ? ver() : fechar()) }, "Cancelar")));
+    titulo.focus();
+  };
+
+  nota ? ver() : editar();
+  document.body.append(fundo);
+  if (!nota) caixa.querySelector("input").focus();
+}
+
 // ---------- Login ----------
 function vistaLogin() {
   document.getElementById("topo").hidden = true;
@@ -1091,6 +1322,7 @@ function menu() {
     el("a", { href: "#/", class: atual === "#/" ? "ativo" : "" }, "Dashboard"),
     ...Object.entries(PROJETOS).map(([dir, p]) =>
       el("a", { href: `#/projeto/${dir}`, class: atual.includes(`/${dir}`) ? "ativo" : "" }, p.nome)),
+    el("a", { href: "#/knowledge", class: atual.startsWith("#/knowledge") ? "ativo" : "" }, "📚 DB Knowledge"),
     el("a", { href: "#/cliente", class: atual === "#/cliente" ? "ativo" : "" }, "👁️ Vista cliente")
   );
 }
@@ -1103,9 +1335,12 @@ function rotaSemLogin() {
 }
 
 function rota() {
-  const [, pagina, arg] = (location.hash.slice(1) || "/").split("/");
+  const [, pagina, arg, arg2] = (location.hash.slice(1) || "/").split("/");
   menu();
+  kbBusca = "";
+  document.querySelector(".modal-fundo")?.remove();
   if (pagina === "cliente") vistaAtual = vistaCliente;
+  else if (pagina === "knowledge") vistaAtual = () => vistaKnowledge(arg, arg2);
   else if (pagina === "projeto") vistaAtual = () => vistaProjeto(arg, false);
   else if (pagina === "arquivo") vistaAtual = () => vistaProjeto(arg, true);
   else if (pagina === "registo") vistaAtual = () => vistaRegisto(arg);
@@ -1136,6 +1371,9 @@ async function iniciar(sessao) {
       .on("postgres_changes", { event: "*", schema: "public", table: "registos" }, agendar)
       .on("postgres_changes", { event: "*", schema: "public", table: "tarefas" }, agendar)
       .on("postgres_changes", { event: "*", schema: "public", table: "equipamentos" }, agendar)
+      .on("postgres_changes", { event: "*", schema: "public", table: "kb_principais" }, agendar)
+      .on("postgres_changes", { event: "*", schema: "public", table: "kb_pastas" }, agendar)
+      .on("postgres_changes", { event: "*", schema: "public", table: "kb_notas" }, agendar)
       .subscribe();
   }
   rota();

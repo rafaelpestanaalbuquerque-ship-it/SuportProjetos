@@ -100,6 +100,15 @@ export const PROJETOS = {
   },
 };
 
+// DB Knowledge: as 2 pastas principais. A chave (p1, p2) é o que fica gravado na base de dados:
+// podes mudar o nome e a cor à vontade, mas não mudes a chave depois de haver pastas criadas.
+export const KNOWLEDGE = {
+  p1: { nome: "📘 Pasta principal 1", cor: "#2563eb" },
+  p2: { nome: "📗 Pasta principal 2", cor: "#16a34a" },
+};
+// Cores dos post-its: [chave, cor]
+export const CORES_NOTA = [["amarelo", "#fff59d"], ["rosa", "#f8bbd0"], ["azul", "#b3e5fc"], ["verde", "#c8e6c9"], ["laranja", "#ffe0b2"]];
+
 // Colunas de cada tabela POS/SCO: [propriedade, título]
 export const POSCO = {
   pos: { titulo: "🖥️ POS", colunas: [["instalado", "Instalado"], ["confluence", "Confluence"], ["prioritario", "Prioritário"], ["nagios", "Nagios"]] },
