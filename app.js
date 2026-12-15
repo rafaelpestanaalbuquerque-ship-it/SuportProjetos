@@ -1077,10 +1077,23 @@ async function carregarKb() {
 // Nome de uma pasta principal: o que foi mudado no site, ou o do config.js
 const nomePrincipal = (k) => kb.principais.find((x) => x.chave === k)?.nome || KNOWLEDGE[k]?.nome || "";
 
-function renomearPrincipal(k) {
+async function renomearPrincipal(k) {
   const nome = prompt("Novo nome da pasta principal:", nomePrincipal(k))?.trim();
   if (!nome || nome === nomePrincipal(k)) return;
-  kbAlterar(sb.from("kb_principais").upsert({ chave: k, nome }), "Pasta principal renomeada.");
+  const { error } = await sb.from("kb_principais").upsert({ chave: k, nome });
+  if (error) {
+    const falta = error.code === "PGRST205" || error.code === "42P01";
+    return avisar(falta ? "Falta criar a tabela kb_principais: corre supabase/knowledge.sql no SQL Editor do Supabase." : `Erro: ${error.message}`);
+  }
+  avisar("Pasta principal renomeada.");
+  await render();
+}
+
+function renomearPasta(p) {
+  const nome = prompt("Novo nome da pasta:", p.nome)?.trim();
+  if (!nome || nome === p.nome) return;
+  if (kbPastasDe(p.principal).some((x) => x.id !== p.id && x.nome.toLowerCase() === nome.toLowerCase())) return avisar(`Já existe a pasta "${nome}".`);
+  kbAlterar(sb.from("kb_pastas").update({ nome }).eq("id", p.id), "Pasta renomeada.");
 }
 
 const kbPasta = (id) => kb.pastas.find((p) => p.id === id);
@@ -1092,6 +1105,48 @@ const corNota = (n) => (CORES_NOTA.find(([k]) => k === n?.cor) || CORES_NOTA[0])
 // Texto com os endereços (http…) transformados em links
 const comLinks = (texto) =>
   (texto || "").split(/(https?:\/\/[^\s]+)/g).map((p, i) => (i % 2 ? el("a", { href: p, target: "_blank", rel: "noopener" }, p) : p));
+
+// Fotos das notas: ficam no bucket privado kb-fotos; no texto ficam como [foto:caminho]
+const KB_FOTOS = "kb-fotos";
+const RE_FOTO = /\[foto:([^\]\s]+)\]/g;
+const fotosDe = (texto) => [...(texto || "").matchAll(RE_FOTO)].map((m) => m[1]);
+
+function fotoEl(caminho) {
+  const img = el("img", { class: "nota-foto", alt: "foto", title: "Abrir em tamanho real" });
+  const a = el("a", { target: "_blank", rel: "noopener" }, img);
+  sb.storage.from(KB_FOTOS).createSignedUrl(caminho, 3600).then(({ data, error }) => {
+    if (error) return a.replaceWith(el("span", { class: "resumo" }, "[foto não encontrada]"));
+    img.src = a.href = data.signedUrl;
+  });
+  return a;
+}
+
+// Conteúdo da nota: texto com links e fotos
+const conteudoNota = (texto) =>
+  (texto || "").split(/(\[foto:[^\]\s]+\])/g).map((p, i) => (i % 2 ? fotoEl(p.slice(6, -1)) : comLinks(p)));
+
+// Ctrl+V de uma imagem numa caixa de texto: envia a foto e põe [foto:…] onde está o cursor
+function aceitarFotos(caixaTexto, aoEnviar) {
+  caixaTexto.addEventListener("paste", async (e) => {
+    const ficheiros = [...(e.clipboardData?.items || [])].filter((i) => i.type.startsWith("image/")).map((i) => i.getAsFile());
+    if (!ficheiros.length) return;
+    e.preventDefault();
+    aoEnviar(true);
+    for (const f of ficheiros) {
+      const ext = (f.type.split("/")[1] || "png").replace("jpeg", "jpg");
+      const caminho = `${crypto.randomUUID()}.${ext}`;
+      avisar("A enviar a foto…");
+      const { error } = await sb.storage.from(KB_FOTOS).upload(caminho, f, { contentType: f.type });
+      if (error) { avisar(`Erro ao enviar a foto: ${error.message}`); continue; }
+      const marca = `\n[foto:${caminho}]\n`;
+      const { selectionStart: a, selectionEnd: b, value: v } = caixaTexto;
+      caixaTexto.value = v.slice(0, a) + marca + v.slice(b);
+      caixaTexto.selectionStart = caixaTexto.selectionEnd = a + marca.length;
+      avisar("Foto colada.");
+    }
+    aoEnviar(false);
+  });
+}
 
 async function kbAlterar(pedido, msg) {
   const { error } = await pedido;
@@ -1166,6 +1221,7 @@ function kbVistaPrincipal(principal) {
       el("button", { onclick: () => renomearPrincipal(principal) }, "✏️ Renomear")),
     el("div", { class: "pastas" },
       pastas.map((p) => el("a", { class: "pasta", href: `#/knowledge/${principal}/${p.id}` },
+        el("button", { class: "pasta-editar", title: "Mudar o nome", onclick: (e) => { e.preventDefault(); e.stopPropagation(); renomearPasta(p); } }, "✏️"),
         el("span", { class: "pasta-nome" }, `📁 ${p.nome}`),
         el("span", { class: "pasta-info" }, `${kbNotasDe(p.id).length} nota(s)`))),
       el("button", { class: "pasta nova", onclick: nova }, el("span", { class: "pasta-nome" }, "➕ Nova pasta"))),
@@ -1174,10 +1230,7 @@ function kbVistaPrincipal(principal) {
 
 function kbVistaPasta(pasta) {
   const notas = kbNotasDe(pasta.id);
-  const renomear = () => {
-    const nome = prompt("Novo nome da pasta:", pasta.nome)?.trim();
-    if (nome && nome !== pasta.nome) kbAlterar(sb.from("kb_pastas").update({ nome }).eq("id", pasta.id), "Pasta renomeada.");
-  };
+  const renomear = () => renomearPasta(pasta);
   const apagar = async () => {
     const aviso = notas.length ? `\n\nAs ${notas.length} nota(s) lá dentro também são apagadas.` : "";
     if (!confirm(`Apagar a pasta "${pasta.nome}"?${aviso}\n\nNão dá para desfazer.`)) return;
@@ -1232,7 +1285,7 @@ function abrirNota(nota, pastaId) {
         el("button", { class: "discreto", title: "Fechar (Esc)", onclick: fechar }, "✖")),
       el("h2", { class: "modal-titulo" }, nota.titulo),
       nota.descricao && el("p", { class: "modal-desc" }, nota.descricao),
-      el("div", { class: "modal-conteudo" }, nota.conteudo ? comLinks(nota.conteudo) : el("span", { class: "resumo" }, "Sem mais informação.")),
+      el("div", { class: "modal-conteudo" }, nota.conteudo ? conteudoNota(nota.conteudo) : el("span", { class: "resumo" }, "Sem mais informação.")),
       el("div", { class: "linha-form modal-acoes" },
         el("button", { class: "cta", onclick: editar }, "✏️ Editar"),
         el("button", { class: "discreto", onclick: apagar }, "🗑️ Apagar"),
@@ -1241,13 +1294,18 @@ function abrirNota(nota, pastaId) {
 
   const apagar = async () => {
     if (!confirm(`Apagar a nota "${nota.titulo}"? Não dá para desfazer.`)) return;
-    if (await kbAlterar(sb.from("kb_notas").delete().eq("id", nota.id), "Nota apagada.")) fechar();
+    const fotos = fotosDe(nota.conteudo);
+    if (await kbAlterar(sb.from("kb_notas").delete().eq("id", nota.id), "Nota apagada.")) {
+      if (fotos.length) sb.storage.from(KB_FOTOS).remove(fotos);
+      fechar();
+    }
   };
 
   const editar = () => {
     const titulo = el("input", { type: "text", value: nota?.titulo ?? "", placeholder: "Título" });
     const descricao = el("input", { type: "text", value: nota?.descricao ?? "", placeholder: "Descrição curta (aparece no post-it)" });
-    const conteudo = el("textarea", { value: nota?.conteudo ?? "", placeholder: "Toda a informação: passos, comandos, links…", style: "min-height:16rem" });
+    const conteudo = el("textarea", { value: nota?.conteudo ?? "", placeholder: "Toda a informação: passos, comandos, links… (Ctrl+V para colar fotos)", style: "min-height:16rem" });
+    const antes = fotosDe(nota?.conteudo);
     const pasta = el("select", {}, Object.keys(KNOWLEDGE).map((k) =>
       el("optgroup", { label: nomePrincipal(k) }, kbPastasDe(k).map((p) => el("option", { value: p.id }, p.nome)))));
     pasta.value = nota?.pasta_id ?? pastaId;
@@ -1258,6 +1316,7 @@ function abrirNota(nota, pastaId) {
       return b;
     }));
     const gravar = el("button", { class: "cta" }, "💾 Gravar");
+    aceitarFotos(conteudo, (aEnviar) => (gravar.disabled = aEnviar));
     gravar.onclick = async () => {
       const valores = { titulo: titulo.value.trim(), descricao: descricao.value.trim(), conteudo: conteudo.value, cor, pasta_id: pasta.value };
       if (!valores.titulo) return avisar("Escreve o título.");
@@ -1268,6 +1327,9 @@ function abrirNota(nota, pastaId) {
       gravar.disabled = false;
       if (error) return avisar(`Erro ao gravar: ${error.message}`);
       avisar(nota ? "Nota gravada." : "Nota criada.");
+      // Fotos que foram tiradas do texto: apagá-las do armazenamento
+      const tiradas = antes.filter((f) => !fotosDe(valores.conteudo).includes(f));
+      if (tiradas.length) sb.storage.from(KB_FOTOS).remove(tiradas);
       nota = data;
       await render();
       ver();

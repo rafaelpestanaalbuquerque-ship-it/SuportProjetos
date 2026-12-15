@@ -131,6 +131,7 @@ a.botao { border: 1px solid var(--azul); border-radius: 6px; padding: .3rem .7re
 .modal-titulo { font-size: 20px; margin: .2rem 0 .4rem; }
 .modal-desc { color: var(--suave); margin: 0 0 1rem; }
 .modal-conteudo { white-space: pre-wrap; overflow-wrap: anywhere; padding: .8rem 1rem; background: var(--fundo); border-radius: 6px; min-height: 4rem; }
+.nota-foto { display: block; max-width: 100%; max-height: 60vh; margin: .3rem 0; border-radius: 6px; box-shadow: 0 1px 4px #0003; cursor: zoom-in; }
 .modal-acoes { margin-top: 1rem; }
 .campos-nota { display: flex; flex-direction: column; gap: .7rem; }
 .campos-nota > label { display: flex; flex-direction: column; gap: .2rem; font-size: 12px; color: var(--suave); }
