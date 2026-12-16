@@ -455,7 +455,7 @@ function cartaoSemUR() {
                   gravado = true;
                   if (await gravarRegisto(r, { [c]: v })) avisar(`${nome} da loja ${r.loja} gravado.`);
                 };
-                i.onkeydown = (e) => e.key === "Enter" && gravar();
+                i.onkeydown = (e) => { if (e.key === "Enter") gravar(); }; // com chavetas: devolver false cancelava a tecla
                 i.onblur = gravar;
                 return el("div", {}, `⚠️ ${nome}: `, i);
               }))))),
@@ -1273,7 +1273,7 @@ function abrirNota(nota, pastaId) {
   fundo.append(caixa);
   const fechar = () => { fundo.remove(); document.removeEventListener("keydown", tecla); };
   const tecla = (e) => e.key === "Escape" && fechar();
-  fundo.onmousedown = (e) => e.target === fundo && fechar();
+  fundo.onmousedown = (e) => { if (e.target === fundo) fechar(); }; // com chavetas: devolver false bloqueava o rato no popup
   document.addEventListener("keydown", tecla);
 
   const ver = () => {
